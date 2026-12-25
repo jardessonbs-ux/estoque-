@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Controle de Estoque</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    html, body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f3f4f6;
+      color: #111827;
+      overflow-x: hidden;
+      max-width: 100%;
+    }
+    /* Regra obrigatória: evitar SVGs gigantes em qualquer visualizador */
+    svg {
+      max-width: 24px;
+      max-height: 24px;
+      width: 20px;
+      height: 20px;
+      flex-shrink: 0;
+    }
+    @keyframes destaqueLinha {
+      0%, 100% { background-color: #fef08a; }
+      50% { background-color: #fde047; }
+    }
+    .linha-destaque {
+      animation: destaqueLinha 1.2s ease-in-out 2;
+    }
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 3px solid #1d4ed8;
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- 1. Cabeçalho compacto + seletor de filtro -->
+  <header class="bg-blue-900 text-white sticky top-0 z-30 shadow-md">
+    <div class="max-w-5xl mx-auto px-3 py-3 space-y-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="bg-white text-blue-900 p-1.5 rounded-lg inline-flex items-center justify-center">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+            </svg>
+          </span>
+          <h1 class="text-lg sm:text-xl font-extrabold truncate">Controle de Estoque</h1>
+        </div>
+        <button type="button" onclick="abrirModalProduto()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm sm:text-base px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 shrink-0">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+          Novo
+        </button>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <label for="filtroSelect" class="text-xs sm:text-sm font-semibold text-blue-100 shrink-0">Filtro:</label>
+        <select id="filtroSelect" onchange="definirFiltro(this.value)" class="w-full bg-white text-gray-900 font-bold text-sm sm:text-base px-3 py-2 rounded-xl border border-blue-200">
+          <option value="todos">Todos os produtos</option>
+          <option value="vencido">Vencidos</option>
+          <option value="baixo">Repor Estoque</option>
+          <option value="venceBreve">Vence em Breve</option>
+          <option value="ok">OK</option>
+        </select>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto w-full px-3 py-4 space-y-4 flex-grow">
+    <!-- Toast / Notificação sem alert() -->
+    <div id="toast" class="hidden fixed bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-md z-50 bg-gray-900 text-white px-4 py-3 rounded-xl shadow-xl border-l-4 border-emerald-400 flex items-center justify-between gap-3">
+      <span id="toastTexto" class="text-sm sm:text-base font-semibold"></span>
+      <button type="button" onclick="fecharToast()" class="text-gray-300 hover:text-white font-bold text-xl leading-none px-1">&times;</button>
+    </div>
+
+    <!-- 2. 4 Cartões de alerta compactos (grade 2x2 no celular) -->
+    <section aria-label="Resumo de alertas" class="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+      <button type="button" onclick="definirFiltro('vencido')" id="card-vencido" class="bg-red-700 hover:bg-red-800 text-white p-3.5 rounded-xl text-left shadow-sm border-2 border-transparent transition">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-xs sm:text-sm font-extrabold uppercase">Vencidos</span>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M4.93 19h14.14c1.54 0 2.5-1.67 1.73-3L13.73 4c-.77-1.33-2.69-1.33-3.46 0L3.2 16c-.77 1.33.19 3 1.73 3z" />
+          </svg>
+        </div>
+        <div id="qtdVencidos" class="text-3xl font-extrabold mt-1">0</div>
+      </button>
+
+      <button type="button" onclick="definirFiltro('baixo')" id="card-baixo" class="bg-orange-600 hover:bg-orange-700 text-white p-3.5 rounded-xl text-left shadow-sm border-2 border-transparent transition">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-xs sm:text-sm font-extrabold uppercase">Repor</span>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 14l-7 7m0 0l-7-7m7 7V3" />
+          </svg>
+        </div>
+        <div id="qtdBaixo" class="text-3xl font-extrabold mt-1">0</div>
+      </button>
+
+      <button type="button" onclick="definirFiltro('venceBreve')" id="card-venceBreve" class="bg-amber-400 hover:bg-amber-500 text-gray-950 p-3.5 rounded-xl text-left shadow-sm border-2 border-transparent transition">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-xs sm:text-sm font-extrabold uppercase">Vence Breve</span>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </div>
+        <div id="qtdVenceBreve" class="text-3xl font-extrabold mt-1">0</div>
+      </button>
+
+      <button type="button" onclick="definirFiltro('ok')" id="card-ok" class="bg-emerald-700 hover:bg-emerald-800 text-white p-3.5 rounded-xl text-left shadow-sm border-2 border-transparent transition">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-xs sm:text-sm font-extrabold uppercase">OK</span>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </div>
+        <div class="flex items-baseline gap-1 mt-1">
+          <span id="qtdOk" class="text-3xl font-extrabold">0</span>
+          <span class="text-xs font-semibold text-emerald-100">/ <span id="qtdTotal">0</span></span>
+        </div>
+      </button>
+    </section>
+
+    <!-- 3. Código de barras (USB Enter) + Câmera html5-qrcode -->
+    <section class="bg-white p-3.5 sm:p-4 rounded-2xl shadow-sm border border-gray-200 space-y-3">
+      <label for="campoBusca" class="block text-sm sm:text-base font-bold text-blue-950">
+        Código de barras (leitor USB) ou nome do produto:
+      </label>
+      <div class="flex flex-col sm:flex-row gap-2">
+        <input
+          type="text"
+          id="campoBusca"
+          autocomplete="off"
+          placeholder="Bipe aqui ou digite o nome..."
+          class="w-full text-base sm:text-lg px-3.5 py-3 rounded-xl border-2 border-gray-300 focus:border-blue-700 bg-gray-50 font-medium"
+        />
+        <div class="flex gap-2">
+          <button type="button" onclick="abrirCamera()" class="flex-1 sm:flex-none bg-blue-800 hover:bg-blue-900 text-white font-bold text-sm sm:text-base px-4 py-3 rounded-xl inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+              <circle cx="12" cy="13" r="3" />
+            </svg>
+            Ler com Câmera
+          </button>
+          <button type="button" onclick="limparBusca()" class="bg-gray-200 hover:bg-gray-300 text-gray-900 font-bold text-sm sm:text-base px-3.5 py-3 rounded-xl whitespace-nowrap">
+            Limpar
+          </button>
+        </div>
+      </div>
+
+      <!-- Área da câmera -->
+      <div id="painelCamera" class="hidden bg-gray-900 text-white p-3 rounded-xl space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-sm font-bold">Aponte a câmera para o código</span>
+          <button type="button" onclick="fecharCamera()" class="bg-red-600 hover:bg-red-700 text-white text-sm font-bold px-3 py-1.5 rounded-lg">
+            Fechar Câmera
+          </button>
+        </div>
+        <div id="leitorQrArea" class="w-full max-w-sm mx-auto rounded-lg overflow-hidden bg-black"></div>
+      </div>
+
+      <!-- Mensagem discreta de fallback (offline / file://) -->
+      <p id="avisoCamera" class="text-xs text-gray-600 bg-gray-100 px-3 py-2 rounded-lg">
+        Dica: em arquivos abertos direto no aparelho (<strong>file://</strong>) ou sem internet, o navegador pode bloquear a câmera. Use o leitor USB ou hospede em <strong>HTTPS</strong>.
+      </p>
+    </section>
+
+    <!-- 4. Lista de produtos (cards no celular, limpa e sem rolagem horizontal) -->
+    <section aria-label="Lista de produtos" class="space-y-3">
+      <div id="listaProdutos" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+      <div id="estadoVazio" class="hidden bg-white rounded-2xl p-8 text-center border border-gray-200">
+        <p class="text-lg font-bold text-gray-700">Nenhum produto encontrado.</p>
+        <button type="button" onclick="resetarFiltros()" class="mt-3 bg-blue-800 text-white font-bold px-4 py-2.5 rounded-xl text-sm">
+          Mostrar Todos
+        </button>
+      </div>
+    </section>
+
+    <!-- 6. Backup / Restauração LibreOffice Calc + Limpar Exemplos -->
+    <section class="bg-white p-3.5 sm:p-4 rounded-2xl shadow-sm border border-gray-200 space-y-2.5">
+      <h2 class="text-sm sm:text-base font-extrabold text-gray-900">Backup (LibreOffice Calc) e Manutenção</h2>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" onclick="exportarCSV()" class="flex-1 sm:flex-none bg-blue-800 hover:bg-blue-900 text-white font-bold text-sm px-4 py-3 rounded-xl inline-flex items-center justify-center gap-1.5">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          Salvar CSV (Calc)
+        </button>
+
+        <label class="flex-1 sm:flex-none bg-gray-100 hover:bg-gray-200 text-gray-900 font-bold text-sm px-4 py-3 rounded-xl border border-gray-300 inline-flex items-center justify-center gap-1.5 cursor-pointer">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+          Carregar CSV
+          <input type="file" id="inputCSV" accept=".csv,text/csv" class="hidden" onchange="importarCSV(event)" />
+        </label>
+
+        <button type="button" onclick="abrirModalLimparExemplos()" class="w-full sm:w-auto bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold text-sm px-4 py-3 rounded-xl border border-amber-300">
+          Limpar Exemplos
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <!-- 5. Modal Cadastrar / Editar Produto -->
+  <div id="modalProduto" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl p-5 max-h-[92vh] overflow-y-auto shadow-2xl">
+      <div class="flex items-center justify-between border-b pb-3 mb-4">
+        <h2 id="tituloModalProduto" class="text-xl font-extrabold text-blue-950">Novo Produto</h2>
+        <button type="button" onclick="fecharModalProduto()" class="bg-gray-200 hover:bg-gray-300 text-gray-900 font-bold w-10 h-10 rounded-full text-2xl leading-none">&times;</button>
+      </div>
+
+      <form id="formProduto" onsubmit="salvarProduto(event)" class="space-y-3.5">
+        <input type="hidden" id="produtoId" />
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="prodCodigo" class="block text-sm font-bold text-gray-800 mb-1">Código de barras</label>
+            <input type="text" id="prodCodigo" placeholder="Opcional" class="w-full text-base px-3.5 py-2.5 rounded-xl border-2 border-gray-300 bg-gray-50" />
+          </div>
+          <div>
+            <label for="prodCategoria" class="block text-sm font-bold text-gray-800 mb-1">Categoria</label>
+            <select id="prodCategoria" class="w-full text-base px-3.5 py-2.5 rounded-xl border-2 border-gray-300 bg-gray-50">
+              <option value="Alimentos">Alimentos</option>
+              <option value="Limpeza">Limpeza</option>
+              <option value="Medicamentos">Medicamentos</option>
+              <option value="Higiene">Higiene</option>
+              <option value="Outros" selected>Outros</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label for="prodNome" class="block text-sm font-bold text-gray-800 mb-1">Nome do produto *</label>
+          <input type="text" id="prodNome" required placeholder="Ex.: Açúcar 1kg" class="w-full text-base px-3.5 py-2.5 rounded-xl border-2 border-gray-300 bg-gray-50" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="prodQtd" class="block text-sm font-bold text-gray-800 mb-1">Qtd atual *</label>
+            <input type="number" id="prodQtd" required min="0" value="0" class="w-full text-lg font-bold px-3.5 py-2.5 rounded-xl border-2 border-gray-300 bg-gray-50" />
+          </div>
+          <div>
+            <label for="prodMinimo" class="block text-sm font-bold text-gray-800 mb-1">Estoque mínimo *</label>
+            <input type="number" id="prodMinimo" required min="0" value="5" class="w-full text-lg font-bold px-3.5 py-2.5 rounded-xl border-2 border-gray-300 bg-gray-50" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="prodValidade" class="block text-sm font-bold text-gray-800 mb-1">Validade</label>
+            <input type="date" id="prodValidade" class="w-full text-base px-3 py-2.5 rounded-xl border-2 border-gray-300 bg-gray-50" />
+          </div>
+          <div>
+            <label for="prodDiasAlerta" class="block text-sm font-bold text-gray-800 mb-1">Avisar antes (dias)</label>
+            <input type="number" id="prodDiasAlerta" min="1" value="30" class="w-full text-base px-3.5 py-2.5 rounded-xl border-2 border-gray-300 bg-gray-50" />
+          </div>
+        </div>
+
+        <div class="flex gap-2.5 pt-2">
+          <button type="button" onclick="fecharModalProduto()" class="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-900 font-bold text-base py-3 rounded-xl">
+            Cancelar
+          </button>
+          <button type="submit" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-base py-3 rounded-xl">
+            Salvar
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Confirmação (Excluir / Limpar Exemplos / Cadastrar Código) -->
+  <div id="modalConfirmar" class="hidden fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+    <div class="bg-white max-w-sm w-full rounded-2xl p-5 shadow-2xl space-y-4 text-center">
+      <h2 id="confirmTitulo" class="text-xl font-extrabold text-gray-900">Confirmar</h2>
+      <p id="confirmTexto" class="text-base text-gray-700"></p>
+      <div class="flex gap-2.5">
+        <button type="button" onclick="fecharModalConfirmar()" class="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-900 font-bold py-3 rounded-xl">
+          Cancelar
+        </button>
+        <button type="button" id="confirmBotaoOk" class="flex-1 bg-red-600 hover:bg-red-700 text-white font-bold py-3 rounded-xl">
+          Confirmar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'controle_estoque_mobile_v1';
+    let produtos = [];
+    let filtroAtual = 'todos';
+    let termoBusca = '';
+    let idDestaque = null;
+    let acaoConfirmacao = null;
+    let qrScanner = null;
+
+    function dataRelativa(dias) {
+      const d = new Date();
+      d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() + dias);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function exemplosIniciais() {
+      return [
+        { id: 'ex-1', codigo: '7891000100101', nome: 'Leite Integral 1L (Exemplo)', categoria: 'Alimentos', quantidade: 6, minimo: 4, validade: dataRelativa(-4), diasAlerta: 15, exemplo: true },
+        { id: 'ex-2', codigo: '7891000200202', nome: 'Iogurte Natural (Exemplo)', categoria: 'Alimentos', quantidade: 8, minimo: 4, validade: dataRelativa(9), diasAlerta: 30, exemplo: true },
+        { id: 'ex-3', codigo: '7891000300303', nome: 'Detergente Líquido (Exemplo)', categoria: 'Limpeza', quantidade: 2, minimo: 5, validade: dataRelativa(180), diasAlerta: 30, exemplo: true },
+        { id: 'ex-4', codigo: '7891000400404', nome: 'Arroz Branco 5kg (Exemplo)', categoria: 'Alimentos', quantidade: 15, minimo: 5, validade: dataRelativa(210), diasAlerta: 30, exemplo: true }
+      ];
+    }
+
+    function carregarDados() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          produtos = JSON.parse(raw);
+        } else {
+          produtos = exemplosIniciais();
+          salvarDados();
+        }
+      } catch (e) {
+        produtos = exemplosIniciais();
+      }
+    }
+
+    function salvarDados() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(produtos));
+      } catch (e) {
+        mostrarToast('Erro ao salvar no navegador.', true);
+      }
+    }
+
+    function diasAteValidade(iso) {
+      if (!iso) return null;
+      const hoje = new Date();
+      hoje.setHours(0, 0, 0, 0);
+      const [a, m, d] = iso.split('-').map(Number);
+      const val = new Date(a, m - 1, d);
+      val.setHours(0, 0, 0, 0);
+      return Math.round((val - hoje) / 86400000);
+    }
+
+    function avaliarStatus(p) {
+      const dias = diasAteValidade(p.validade);
+      const alerta = Number(p.diasAlerta) || 30;
+      const vencido = dias !== null && dias < 0;
+      const venceBreve = dias !== null && dias >= 0 && dias <= alerta;
+      const baixo = Number(p.quantidade) <= Number(p.minimo);
+      return { dias, vencido, venceBreve, baixo, ok: !vencido && !venceBreve && !baixo };
+    }
+
+    function formatarDataBR(iso) {
+      if (!iso) return 'Sem validade';
+      const partes = iso.split('-');
+      return partes.length === 3 ? `${partes[2]}/${partes[1]}/${partes[0]}` : iso;
+    }
+
+    function esc(str) {
+      return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function definirFiltro(filtro) {
+      filtroAtual = filtro;
+      document.getElementById('filtroSelect').value = filtro;
+      idDestaque = null;
+      renderizar();
+    }
+
+    function resetarFiltros() {
+      termoBusca = '';
+      document.getElementById('campoBusca').value = '';
+      definirFiltro('todos');
+    }
+
+    function limparBusca() {
+      termoBusca = '';
+      document.getElementById('campoBusca').value = '';
+      idDestaque = null;
+      renderizar();
+      document.getElementById('campoBusca').focus();
+    }
+
+    function renderizar() {
+      let cVenc = 0, cBaixo = 0, cBreve = 0, cOk = 0;
+      produtos.forEach(p => {
+        const s = avaliarStatus(p);
+        if (s.vencido) cVenc++;
+        if (s.baixo) cBaixo++;
+        if (s.venceBreve) cBreve++;
+        if (s.ok) cOk++;
+      });
+
+      document.getElementById('qtdVencidos').textContent = cVenc;
+      document.getElementById('qtdBaixo').textContent = cBaixo;
+      document.getElementById('qtdVenceBreve').textContent = cBreve;
+      document.getElementById('qtdOk').textContent = cOk;
+      document.getElementById('qtdTotal').textContent = produtos.length;
+
+      ['vencido', 'baixo', 'venceBreve', 'ok'].forEach(k => {
+        const el = document.getElementById(`card-${k}`);
+        el.classList.toggle('border-blue-950', filtroAtual === k);
+        el.classList.toggle('ring-2', filtroAtual === k);
+        el.classList.toggle('ring-blue-300', filtroAtual === k);
+      });
+
+      const q = termoBusca.trim().toLowerCase();
+      const filtrados = produtos.filter(p => {
+        const s = avaliarStatus(p);
+        if (filtroAtual === 'vencido' && !s.vencido) return false;
+        if (filtroAtual === 'baixo' && !s.baixo) return false;
+        if (filtroAtual === 'venceBreve' && !s.venceBreve) return false;
+        if (filtroAtual === 'ok' && !s.ok) return false;
+        if (q) {
+          return (p.nome || '').toLowerCase().includes(q) ||
+                 (p.codigo || '').toLowerCase().includes(q) ||
+                 (p.categoria || '').toLowerCase().includes(q);
+        }
+        return true;
+      });
+
+      const container = document.getElementById('listaProdutos');
+      const vazio = document.getElementById('estadoVazio');
+      container.innerHTML = '';
+
+      if (filtrados.length === 0) {
+        vazio.classList.remove('hidden');
+        return;
+      }
+      vazio.classList.add('hidden');
+
+      filtrados.forEach(p => {
+        const s = avaliarStatus(p);
+        const badges = [];
+        if (s.vencido) badges.push('<span class="bg-red-700 text-white text-xs font-extrabold px-2.5 py-1 rounded-lg">VENCIDO</span>');
+        if (s.venceBreve) badges.push(`<span class="bg-amber-400 text-gray-950 text-xs font-extrabold px-2.5 py-1 rounded-lg">${s.dias === 0 ? 'VENCE HOJE' : `VENCE ${s.dias}d`}</span>`);
+        if (s.baixo) badges.push('<span class="bg-orange-600 text-white text-xs font-extrabold px-2.5 py-1 rounded-lg">REPOR</span>');
+        if (s.ok) badges.push('<span class="bg-emerald-700 text-white text-xs font-extrabold px-2.5 py-1 rounded-lg">OK</span>');
+
+        const card = document.createElement('article');
+        card.id = `card-prod-${p.id}`;
+        card.className = `bg-white rounded-2xl p-4 shadow-sm border border-gray-200 space-y-3 ${idDestaque === p.id ? 'linha-destaque' : ''}`;
+        card.innerHTML = `
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <h3 class="text-lg font-extrabold text-gray-950 break-words">${esc(p.nome)}</h3>
+              <p class="text-xs text-gray-600 font-medium">${esc(p.categoria || 'Outros')}${p.codigo ? ` • Cód: ${esc(p.codigo)}` : ''}</p>
+            </div>
+            <div class="flex flex-wrap justify-end gap-1 shrink-0">${badges.join('')}</div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 bg-gray-50 rounded-xl p-2.5 text-center border border-gray-200">
+            <div>
+              <div class="text-[11px] font-bold text-gray-500 uppercase">Atual</div>
+              <div class="text-xl font-extrabold ${s.baixo ? 'text-orange-700' : 'text-gray-950'}">${p.quantidade}</div>
+            </div>
+            <div>
+              <div class="text-[11px] font-bold text-gray-500 uppercase">Mínimo</div>
+              <div class="text-xl font-bold text-gray-700">${p.minimo}</div>
+            </div>
+            <div>
+              <div class="text-[11px] font-bold text-gray-500 uppercase">Validade</div>
+              <div class="text-sm font-extrabold pt-1 ${s.vencido ? 'text-red-700' : (s.venceBreve ? 'text-amber-700' : 'text-gray-800')}">${formatarDataBR(p.validade)}</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <button type="button" onclick="alterarQtd('${p.id}', 1)" class="bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-sm py-3 rounded-xl">+1 Entrada</button>
+            <button type="button" onclick="alterarQtd('${p.id}', -1)" class="bg-orange-600 hover:bg-orange-700 text-white font-extrabold text-sm py-3 rounded-xl">-1 Saída</button>
+            <button type="button" onclick="editarProduto('${p.id}')" class="bg-blue-100 hover:bg-blue-200 text-blue-950 font-bold text-sm py-3 rounded-xl">Editar</button>
+            <button type="button" onclick="pedirExcluir('${p.id}')" class="bg-red-100 hover:bg-red-200 text-red-900 font-bold text-sm py-3 rounded-xl">Excluir</button>
+          </div>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    function alterarQtd(id, delta) {
+      const p = produtos.find(item => item.id === id);
+      if (!p) return;
+      const nova = Number(p.quantidade) + delta;
+      if (nova < 0) {
+        mostrarToast('Quantidade não pode ser menor que zero.', true);
+        return;
+      }
+      p.quantidade = nova;
+      salvarDados();
+      renderizar();
+      mostrarToast(`${delta > 0 ? '+1 Entrada' : '-1 Saída'}: ${p.nome} (${nova}).`);
+    }
+
+    // Leitor USB (Enter) e busca
+    const campoBusca = document.getElementById('campoBusca');
+    campoBusca.addEventListener('input', e => {
+      termoBusca = e.target.value;
+      renderizar();
+    });
+    campoBusca.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        processarCodigo(campoBusca.value.trim());
+      }
+    });
+
+    function processarCodigo(codigo) {
+      if (!codigo) return;
+      const encontrado = produtos.find(p => (p.codigo || '').trim().toLowerCase() === codigo.toLowerCase());
+      if (encontrado) {
+        idDestaque = encontrado.id;
+        filtroAtual = 'todos';
+        document.getElementById('filtroSelect').value = 'todos';
+        termoBusca = '';
+        campoBusca.value = '';
+        renderizar();
+        alterarQtd(encontrado.id, 1);
+        const el = document.getElementById(`card-prod-${encontrado.id}`);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        abrirConfirmar(
+          'Código não cadastrado',
+          `O código "${codigo}" não está no estoque. Deseja cadastrar agora?`,
+          'Cadastrar',
+          () => {
+            campoBusca.value = '';
+            termoBusca = '';
+            abrirModalProduto(codigo);
+          }
+        );
+      }
+    }
+
+    // Câmera html5-qrcode com fallback gracioso
+    async function abrirCamera() {
+      const aviso = document.getElementById('avisoCamera');
+      if (location.protocol === 'file:') {
+        aviso.className = 'text-xs text-amber-950 bg-amber-100 border border-amber-300 px-3 py-2 rounded-lg font-medium';
+        aviso.innerHTML = 'A câmera foi bloqueada porque o arquivo está aberto em <strong>file://</strong>. Use o leitor USB ou abra este arquivo por um endereço <strong>HTTPS</strong>.';
+        mostrarToast('Navegador bloqueou a câmera em file://.', true);
+        return;
+      }
+      if (typeof Html5Qrcode === 'undefined') {
+        aviso.className = 'text-xs text-amber-950 bg-amber-100 border border-amber-300 px-3 py-2 rounded-lg font-medium';
+        aviso.textContent = 'Leitor de câmera indisponível offline. Use o leitor USB ou digite o código.';
+        mostrarToast('Sem conexão para carregar a câmera.', true);
+        return;
+      }
+
+      const painel = document.getElementById('painelCamera');
+      painel.classList.remove('hidden');
+
+      try {
+        if (qrScanner) {
+          await fecharCamera();
+        }
+        qrScanner = new Html5Qrcode('leitorQrArea');
+        await qrScanner.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 240, height: 140 } },
+          async (codigoLido) => {
+            await fecharCamera();
+            processarCodigo(codigoLido);
+          },
+          () => {}
+        );
+      } catch (err) {
+        await fecharCamera();
+        mostrarToast('Não foi possível acessar a câmera. Verifique as permissões.', true);
+      }
+    }
+
+    async function fecharCamera() {
+      if (qrScanner) {
+        try {
+          await qrScanner.stop();
+          await qrScanner.clear();
+        } catch (e) {}
+        qrScanner = null;
+      }
+      document.getElementById('painelCamera').classList.add('hidden');
+    }
+
+    // Modal Produto
+    function abrirModalProduto(codigoInicial = '') {
+      document.getElementById('tituloModalProduto').textContent = 'Novo Produto';
+      document.getElementById('produtoId').value = '';
+      document.getElementById('prodCodigo').value = codigoInicial;
+      document.getElementById('prodCategoria').value = 'Outros';
+      document.getElementById('prodNome').value = '';
+      document.getElementById('prodQtd').value = 0;
+      document.getElementById('prodMinimo').value = 5;
+      document.getElementById('prodValidade').value = '';
+      document.getElementById('prodDiasAlerta').value = 30;
+      document.getElementById('modalProduto').classList.remove('hidden');
+    }
+
+    function editarProduto(id) {
+      const p = produtos.find(item => item.id === id);
+      if (!p) return;
+      document.getElementById('tituloModalProduto').textContent = 'Editar Produto';
+      document.getElementById('produtoId').value = p.id;
+      document.getElementById('prodCodigo').value = p.codigo || '';
+      document.getElementById('prodCategoria').value = p.categoria || 'Outros';
+      document.getElementById('prodNome').value = p.nome || '';
+      document.getElementById('prodQtd').value = p.quantidade;
+      document.getElementById('prodMinimo').value = p.minimo;
+      document.getElementById('prodValidade').value = p.validade || '';
+      document.getElementById('prodDiasAlerta').value = p.diasAlerta || 30;
+      document.getElementById('modalProduto').classList.remove('hidden');
+    }
+
+    function fecharModalProduto() {
+      document.getElementById('modalProduto').classList.add('hidden');
+    }
+
+    function salvarProduto(e) {
+      e.preventDefault();
+      const id = document.getElementById('produtoId').value;
+      const item = {
+        id: id || ('p-' + Date.now()),
+        codigo: document.getElementById('prodCodigo').value.trim(),
+        categoria: document.getElementById('prodCategoria').value,
+        nome: document.getElementById('prodNome').value.trim(),
+        quantidade: Math.max(0, parseInt(document.getElementById('prodQtd').value, 10) || 0),
+        minimo: Math.max(0, parseInt(document.getElementById('prodMinimo').value, 10) || 0),
+        validade: document.getElementById('prodValidade').value,
+        diasAlerta: Math.max(1, parseInt(document.getElementById('prodDiasAlerta').value, 10) || 30),
+        exemplo: false
+      };
+
+      if (id) {
+        const idx = produtos.findIndex(p => p.id === id);
+        if (idx !== -1) produtos[idx] = item;
+        mostrarToast('Produto atualizado.');
+      } else {
+        produtos.unshift(item);
+        mostrarToast('Produto cadastrado.');
+      }
+      salvarDados();
+      fecharModalProduto();
+      renderizar();
+    }
+
+    // Confirmações
+    function abrirConfirmar(titulo, texto, rotuloOk, fn) {
+      acaoConfirmacao = fn;
+      document.getElementById('confirmTitulo').textContent = titulo;
+      document.getElementById('confirmTexto').textContent = texto;
+      document.getElementById('confirmBotaoOk').textContent = rotuloOk;
+      document.getElementById('modalConfirmar').classList.remove('hidden');
+    }
+
+    function fecharModalConfirmar() {
+      document.getElementById('modalConfirmar').classList.add('hidden');
+      acaoConfirmacao = null;
+    }
+
+    document.getElementById('confirmBotaoOk').addEventListener('click', () => {
+      const fn = acaoConfirmacao;
+      fecharModalConfirmar();
+      if (fn) fn();
+    });
+
+    function pedirExcluir(id) {
+      const p = produtos.find(item => item.id === id);
+      if (!p) return;
+      abrirConfirmar('Excluir produto?', `Deseja apagar "${p.nome}"?`, 'Apagar', () => {
+        produtos = produtos.filter(item => item.id !== id);
+        salvarDados();
+        renderizar();
+        mostrarToast('Produto apagado.');
+      });
+    }
+
+    function abrirModalLimparExemplos() {
+      const temEx = produtos.some(p => p.exemplo || (p.nome || '').includes('(Exemplo)'));
+      if (!temEx) {
+        mostrarToast('Não há produtos de exemplo para remover.');
+        return;
+      }
+      abrirConfirmar('Limpar exemplos?', 'Remover os produtos marcados como exemplo do estoque?', 'Limpar', () => {
+        produtos = produtos.filter(p => !p.exemplo && !(p.nome || '').includes('(Exemplo)'));
+        salvarDados();
+        renderizar();
+        mostrarToast('Exemplos removidos.');
+      });
+    }
+
+    // Backup / Restauração CSV UTF-8 BOM (;)
+    function escCSV(v) {
+      const s = String(v ?? '');
+      return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    }
+
+    function exportarCSV() {
+      const cab = ['Codigo', 'Produto', 'Categoria', 'Quantidade', 'Minimo', 'Validade', 'DiasAlerta', 'Status'].join(';');
+      const linhas = produtos.map(p => {
+        const st = avaliarStatus(p);
+        const statusTxt = [
+          st.vencido ? 'VENCIDO' : '',
+          st.venceBreve ? (st.dias === 0 ? 'VENCE HOJE' : `VENCE EM ${st.dias} DIAS`) : '',
+          st.baixo ? 'REPOR ESTOQUE' : '',
+          st.ok ? 'OK' : ''
+        ].filter(Boolean).join(' | ');
+        return [
+          escCSV(p.codigo), escCSV(p.nome), escCSV(p.categoria),
+          p.quantidade, p.minimo, escCSV(formatarDataBR(p.validade)),
+          p.diasAlerta || 30, escCSV(statusTxt)
+        ].join(';');
+      });
+      const blob = new Blob(['\uFEFF' + [cab, ...linhas].join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `estoque_backup_${dataRelativa(0)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      mostrarToast('Backup CSV salvo para o LibreOffice Calc.');
+    }
+
+    function parseCSV(linha) {
+      const out = [];
+      let cur = '', aspas = false;
+      for (let i = 0; i < linha.length; i++) {
+        const ch = linha[i];
+        if (ch === '"') {
+          if (aspas && linha[i + 1] === '"') { cur += '"'; i++; } else { aspas = !aspas; }
+        } else if (ch === ';' && !aspas) {
+          out.push(cur); cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+      out.push(cur);
+      return out;
+    }
+
+    function dataBRParaISO(txt) {
+      const t = (txt || '').trim();
+      if (!t) return '';
+      if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+      const p = t.split('/');
+      return p.length === 3 ? `${p[2]}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}` : '';
+    }
+
+    function importarCSV(event) {
+      const arq = event.target.files[0];
+      if (!arq) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        try {
+          let txt = e.target.result;
+          if (txt.charCodeAt(0) === 0xFEFF) txt = txt.slice(1);
+          const linhas = txt.split(/\r?\n/).filter(l => l.trim());
+          if (linhas.length < 2) {
+            mostrarToast('Arquivo CSV vazio.', true);
+            return;
+          }
+          const lista = [];
+          for (let i = 1; i < linhas.length; i++) {
+            const c = parseCSV(linhas[i]);
+            if (c.length < 5) continue;
+            lista.push({
+              id: 'imp-' + Date.now() + '-' + i,
+              codigo: (c[0] || '').trim(),
+              nome: (c[1] || 'Produto').trim(),
+              categoria: (c[2] || 'Outros').trim(),
+              quantidade: Math.max(0, parseInt(c[3], 10) || 0),
+              minimo: Math.max(0, parseInt(c[4], 10) || 0),
+              validade: dataBRParaISO(c[5]),
+              diasAlerta: Math.max(1, parseInt(c[6], 10) || 30),
+              exemplo: false
+            });
+          }
+          if (lista.length) {
+            produtos = lista;
+            salvarDados();
+            resetarFiltros();
+            mostrarToast(`Backup restaurado (${lista.length} itens).`);
+          } else {
+            mostrarToast('Nenhum produto válido encontrado no CSV.', true);
+          }
+        } catch (err) {
+          mostrarToast('Erro ao ler o arquivo CSV.', true);
+        }
+        event.target.value = '';
+      };
+      reader.readAsText(arq, 'UTF-8');
+    }
+
+    let toastTimer = null;
+    function mostrarToast(msg, erro = false) {
+      const el = document.getElementById('toast');
+      document.getElementById('toastTexto').textContent = msg;
+      el.className = `fixed bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-md z-50 bg-gray-900 text-white px-4 py-3 rounded-xl shadow-xl border-l-4 flex items-center justify-between gap-3 ${erro ? 'border-red-500' : 'border-emerald-400'}`;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(fecharToast, 3500);
+    }
+
+    function fecharToast() {
+      document.getElementById('toast').classList.add('hidden');
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      carregarDados();
+      renderizar();
+    });
+  </script>
+</body>
+</html>
